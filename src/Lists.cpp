@@ -2,9 +2,7 @@
 #include "Shared.hpp"
 #include <GMD.hpp>
 #include <Geode/utils/file.hpp>
-#include <Geode/binding/MusicDownloadManager.hpp>
-#include <Geode/utils/JsonValidation.hpp>
-#include <Geode/cocos/support/base64.h>
+#include <Geode/utils/string.hpp>
 
 using namespace geode::prelude;
 using namespace gmd;
@@ -12,7 +10,6 @@ using namespace gmd;
 struct ImportGmdList::Impl {
     std::filesystem::path path;
     GmdListFileType type = DEFAULT_GMD_LIST_TYPE;
-
     Impl(std::filesystem::path const& path) : path(path) {}
 };
 
@@ -24,14 +21,10 @@ ImportGmdList ImportGmdList::from(std::filesystem::path const& path) {
 }
 ImportGmdList::~ImportGmdList() {}
 
-ImportGmdList& ImportGmdList::setType(GmdListFileType type) {
-    m_impl->type = type;
-    return *this;
-}
-
 Result<Ref<GJLevelList>> ImportGmdList::intoList() {
-    GEODE_UNWRAP_INTO(auto data, file::readString(m_impl->path)
-        .mapErr([this](std::string err) { return fmt::format("Unable to read {}: {}", m_impl->path, err); })
+    auto pathStr = geode::utils::string::pathToString(m_impl->path);
+    GEODE_UNWRAP_INTO(auto data, file::readString(pathStr)
+        .mapErr([pathStr](std::string err) { return fmt::format("Unable to read {}: {}", pathStr, err); })
     );
     handlePlistDataForParsing(data);
 
@@ -43,7 +36,6 @@ Result<Ref<GJLevelList>> ImportGmdList::intoList() {
 
     auto list = GJLevelList::create();
     list->dataLoaded(dict.get());
-
     list->m_listType = GJLevelType::Editor;
     list->m_isEditable = true;
 
@@ -53,7 +45,6 @@ Result<Ref<GJLevelList>> ImportGmdList::intoList() {
 struct ExportGmdList::Impl {
     GmdListFileType type = DEFAULT_GMD_LIST_TYPE;
     Ref<GJLevelList> list;
-
     Impl(GJLevelList* list) : list(list) {}
 };
 
@@ -65,26 +56,23 @@ ExportGmdList ExportGmdList::from(GJLevelList* list) {
 }
 ExportGmdList::~ExportGmdList() {}
 
-ExportGmdList& ExportGmdList::setType(GmdListFileType type) {
-    m_impl->type = type;
-    return *this;
-}
-
 geode::Result<geode::ByteVector> ExportGmdList::intoBytes() const {
     auto dict = std::make_unique<DS_Dictionary>();
     m_impl->list->encodeWithCoder(dict.get());
     auto data = std::string(dict->saveRootSubDictToString());
     return Ok(ByteVector(data.begin(), data.end()));
 }
+
 geode::Result<> ExportGmdList::intoFile(std::filesystem::path const& path) const {
     GEODE_UNWRAP_INTO(auto data, this->intoBytes());
-    GEODE_UNWRAP(file::writeBinary(path, data));
+    GEODE_UNWRAP(file::writeBinary(geode::utils::string::pathToString(path), data));
     return Ok();
 }
 
 Result<> gmd::exportListAsGmd(GJLevelList* list, std::filesystem::path const& to, GmdListFileType type) {
     return ExportGmdList::from(list).setType(type).intoFile(to);
 }
+
 Result<Ref<GJLevelList>> gmd::importGmdAsList(std::filesystem::path const& from) {
     return ImportGmdList::from(from).setType(DEFAULT_GMD_LIST_TYPE).intoList();
 }
